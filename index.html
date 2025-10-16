@@ -1,0 +1,753 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI-Powered Weekly Content Planner</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Load Google Inter Font -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap" rel="stylesheet">
+    <!-- Load Firebase SDKs -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        setLogLevel('Debug');
+
+
+        // Global Firebase variables for use in the script
+        window.db = null;
+        window.auth = null;
+        window.userId = null;
+       
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        let firebaseConfig = null;
+        try {
+            // NOTE: __firebase_config is injected by the platform
+            firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
+        } catch (e) {
+            console.error("Firebase config parsing error:", e);
+        }
+
+
+        if (firebaseConfig && Object.keys(firebaseConfig).length > 0) {
+            const app = initializeApp(firebaseConfig);
+            window.db = getFirestore(app);
+            window.auth = getAuth(app);
+
+
+            onAuthStateChanged(window.auth, async (user) => {
+                if (user) {
+                    window.userId = user.uid;
+                    console.log("User authenticated (Firebase):", window.userId);
+                } else {
+                    window.userId = crypto.randomUUID(); // Fallback for anonymous
+                    console.log("No user (Firebase), using random ID:", window.userId);
+                }
+            });
+
+
+            // Authentication logic
+            // NOTE: __initial_auth_token is injected by the platform
+            if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                signInWithCustomToken(window.auth, __initial_auth_token).catch((error) => {
+                    console.error("Custom token sign-in failed, trying anonymous:", error);
+                    signInAnonymously(window.auth).catch(e => console.error("Anonymous sign-in failed:", e));
+                });
+            } else {
+                signInAnonymously(window.auth).catch(e => console.error("Anonymous sign-in failed:", e));
+            }
+        } else {
+            console.error("Firebase configuration is missing or invalid.");
+        }
+    </script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f7f7f7;
+        }
+        .voffice-logo-red {
+            color: #d62020; /* Matching the red in the VOFFICE logo */
+        }
+        .voffice-logo-gray {
+            color: #555555; /* Matching the gray/dark color in the VOFFICE logo */
+        }
+        .app-header-bg {
+            background-color: #d62020; /* Matching the deep red header */
+        }
+        /* Custom styling for the dropdown arrow */
+        .custom-select {
+            appearance: none;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='currentColor'%3E%3Cpath fill-rule='evenodd' d='M5.23 7.21a.75.75 0 011.06.02L10 10.94l3.71-3.71a.75.75 0 111.06 1.06l-4.25 4.25a.75.75 0 01-1.06 0L5.21 8.27a.75.75 0 01.02-1.06z' clip-rule='evenodd'/%3E%3C/svg%3E");
+            background-repeat: no-repeat;
+            background-position: right 0.5rem center;
+            background-size: 1.5em 1.5em;
+            padding-right: 2.5rem;
+        }
+        .input-group label {
+            min-width: 120px; /* Aligns labels nicely */
+        }
+       
+        /* --- START: OPTION BUTTON STYLING (Kept for future use, though currently unused) --- */
+        .option-btn {
+            /* Base button styling: Increased padding, better font size/weight, full rounded */
+            @apply px-6 py-2.5 text-white text-sm font-medium rounded-full transition duration-200 shadow-lg border-2 border-transparent;
+            transition: all 0.2s ease-in-out;
+            white-space: nowrap; /* Prevents text from wrapping */
+        }
+        .option-btn:hover {
+            background-color: #b01818; /* Darker red on hover */
+            transform: translateY(-1px); /* Slight lift on hover */
+            box-shadow: 0 4px 8px rgba(214, 32, 32, 0.4); /* More visible shadow */
+        }
+        .option-btn.active {
+            /* Active state styling: Stronger visual feedback */
+            background-color: #9d1a1a; /* Even darker red for active background */
+            border-color: #f7f7f7; /* Light border */
+            box-shadow: 0 0 0 4px #f7f7f7, 0 0 0 6px #d62020; /* White and Red ring shadow */
+            transform: translateY(0); /* Reset lift */
+        }
+       
+        /* Style for the icon buttons (Kept for future use, though currently unused) */
+        .icon-btn {
+            @apply p-3 rounded-full text-2xl border-2 border-gray-300 transition duration-200 shadow-md;
+            transition: all 0.2s ease-in-out;
+        }
+        .icon-btn:hover {
+            @apply bg-gray-100 border-gray-400;
+            transform: scale(1.05); /* Slight scale on hover */
+        }
+        /* --- END: OPTION BUTTON STYLING --- */
+
+
+        /* Responsive adjustments */
+        @media (max-width: 640px) {
+            .input-group {
+                flex-direction: column;
+                align-items: flex-start;
+            }
+            .input-group label {
+                margin-bottom: 0.25rem;
+                min-width: auto;
+            }
+            /* Adjust date inputs for small screens */
+            #date-from, #date-to {
+                width: 100%;
+                margin-top: 0.5rem;
+            }
+        }
+    </style>
+</head>
+<body class="p-4 sm:p-8">
+
+
+    <!-- Login Screen (Based on user's image) -->
+    <div id="login-screen" class="fixed inset-0 bg-gray-50 flex items-center justify-center p-4 z-50 hidden">
+        <div class="w-full max-w-md bg-white p-8 rounded-xl shadow-2xl text-center border-t-8 border-red-600">
+           
+            <!-- Logo Section -->
+            <div class="text-center mb-6">
+                <div class="text-5xl font-extrabold tracking-tight inline-block leading-none relative">
+                    <span class="voffice-logo-gray">V</span>
+                    <span class="voffice-logo-red">O</span>
+                    <span class="voffice-logo-gray">FFICE</span>
+                </div>
+            </div>
+
+
+            <h2 class="text-xl font-semibold text-gray-800 mb-6">AI-Powered Weekly Content Planner</h2>
+           
+            <p class="text-gray-600 mb-4">Log in with Gemini API Key</p>
+
+
+            <input type="password" id="api-key-input" placeholder="Enter API Key"
+                   class="w-full h-12 p-3 text-lg text-gray-800 bg-gray-200 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 placeholder-gray-500 mb-6 transition duration-150">
+           
+            <button id="login-button" onclick="loginWithApiKey()"
+                    class="w-full h-12 py-2 rounded-lg text-white text-xl font-bold transition duration-300 shadow-lg
+                            bg-red-600 hover:bg-red-700 focus:outline-none focus:ring-4 focus:ring-red-300">
+                Log in
+            </button>
+           
+            <p id="login-error-message" class="text-red-500 text-sm mt-3 hidden">API Key ကို ထည့်သွင်းပေးပါ။</p>
+        </div>
+    </div>
+   
+    <!-- Main Application UI (Hidden until authenticated) -->
+    <div id="main-app-ui" class="hidden">
+        <div class="max-w-4xl mx-auto bg-white shadow-xl rounded-lg overflow-hidden">
+
+
+            <!-- Logo Section -->
+            <div class="text-center py-6 border-b border-gray-200">
+                <!-- VOFFICE text: V=Gray, O=Red, FFICE=Gray, continuous text -->
+                <div class="text-5xl font-extrabold tracking-tight inline-block leading-none relative">
+                    <span class="voffice-logo-gray">V</span>
+                    <span class="voffice-logo-red">O</span>
+                    <span class="voffice-logo-gray">FFICE</span>
+                </div>
+            </div>
+
+
+            <!-- Header Bar -->
+            <div class="app-header-bg px-6 py-4 flex flex-col sm:flex-row items-center justify-between text-white">
+                <h1 class="text-lg font-bold mb-2 sm:mb-0">AI-Powered Weekly Content Planner</h1>
+               
+                <div class="flex flex-wrap items-center space-x-2 text-sm mt-2 sm:mt-0">
+                    <!-- Logout Button -->
+                    <button onclick="logout()" class="px-3 py-1 bg-white text-red-600 rounded-lg text-xs font-semibold hover:bg-red-100 transition duration-150 shadow-sm order-last sm:order-first">
+                        Log out
+                    </button>
+                    <!-- Date inputs -->
+                    <span class="opacity-80">Date</span>
+                    <span class="opacity-80">From</span>
+                    <input type="date" id="date-from" value="2025-12-11" class="p-1 rounded text-gray-800 text-center w-32">
+                    <span class="opacity-80">To</span>
+                    <input type="date" id="date-to" value="2025-12-17" class="p-1 rounded text-gray-800 text-center w-32">
+                </div>
+            </div>
+
+
+            <!-- Input Form (Plan Generation) -->
+            <div id="input-form" class="p-6 space-y-4">
+               
+                <div class="input-group flex items-center">
+                    <label for="product-service" class="font-medium text-gray-700">Product / Service</label>
+                    <select id="product-service" class="custom-select w-full border border-gray-300 rounded-lg p-2 text-gray-600 focus:ring-red-500 focus:border-red-500 ml-4 sm:ml-6">
+                        <option value="" disabled selected>(e.g., Virtual Office)</option>
+                    </select>
+                </div>
+
+
+                <div class="input-group flex items-center">
+                    <label for="business-goal" class="font-medium text-gray-700">Business Goal</label>
+                    <select id="business-goal" class="custom-select w-full border border-gray-300 rounded-lg p-2 text-gray-600 focus:ring-red-500 focus:border-red-500 ml-4 sm:ml-6">
+                        <option value="" disabled selected>(e.g., Lead Generation)</option>
+                    </select>
+                </div>
+
+
+                <div class="input-group flex items-center">
+                    <label for="target-audience" class="font-medium text-gray-700">Target Audience</label>
+                    <select id="target-audience" class="custom-select w-full border border-gray-300 rounded-lg p-2 text-gray-600 focus:ring-red-500 focus:border-red-500 ml-4 sm:ml-6">
+                        <option value="" disabled selected>(e.g., Entrepreneurs & Business Owners)</option>
+                    </select>
+                </div>
+
+
+                <div class="input-group flex items-center">
+                    <label for="select-language" class="font-medium text-gray-700">Select Language</label>
+                    <select id="select-language" class="custom-select w-full border border-gray-300 rounded-lg p-2 text-gray-600 focus:ring-red-500 focus:border-red-500 ml-4 sm:ml-6">
+                        <option value="" disabled selected>(e.g., English)</option>
+                    </select>
+                </div>
+               
+                <!-- Generate Plan Button -->
+                <button id="generate-button" onclick="generatePlan()"
+                        class="w-full mt-6 py-3 rounded-lg text-white font-semibold transition duration-300 shadow-md
+                                hover:shadow-lg focus:outline-none focus:ring-4 focus:ring-red-300 app-header-bg">
+                    Generate Plan
+                </button>
+                <p id="error-message" class="text-red-500 text-sm text-center mt-2 hidden">Please fill in all required fields.</p>
+            </div>
+
+
+            <!-- Output Section (Content Calendar) -->
+            <div id="output-section" class="p-6 bg-gray-50 border-t border-gray-200 hidden">
+                <h2 class="text-xl font-bold text-gray-800 mb-4">Weekly Content Calendar</h2>
+
+
+                <!-- New Buttons Row (Copy Button) -->
+                <div class="flex justify-end mb-4">
+                    <button id="copy-button" onclick="copyPlan()"
+                            class="px-4 py-2 rounded-lg text-white font-semibold transition duration-300 shadow-md bg-gray-600 hover:bg-gray-700 focus:outline-none focus:ring-4 focus:ring-gray-300">
+                        Copy Calendar
+                    </button>
+                </div>
+               
+                <div id="plan-output" class="text-gray-700 overflow-x-auto">
+                    <!-- Content will be rendered here -->
+                </div>
+               
+                <div id="sources-output" class="mt-4 text-xs text-gray-500 border-t pt-2">
+                    <!-- Sources will be rendered here -->
+                </div>
+
+
+                <!-- Button Group at the bottom (Now just Regenerate Plan) -->
+                <div class="mt-6 space-y-3">
+                    <!-- 1. Regenerate Plan Button -->
+                    <button id="regenerate-button-bottom" onclick="generatePlan()"
+                            class="w-full py-3 rounded-lg text-white font-semibold transition duration-300 shadow-md app-header-bg hover:bg-red-700 focus:outline-none focus:ring-4 focus:ring-red-300">
+                        Regenerate Plan
+                    </button>
+                </div>
+            </div>
+           
+            <!-- Loading Indicator -->
+            <div id="loading-indicator" class="p-6 text-center hidden">
+                <div class="inline-block animate-spin rounded-full h-8 w-8 border-4 border-red-500 border-t-transparent"></div>
+                <p class="mt-2 text-gray-600">Generating Plan using AI. Please wait...</p>
+            </div>
+           
+        </div>
+    </div>
+
+
+    <script>
+       
+        // Global variable to store the authenticated API Key
+        window.GEMINI_API_KEY = "";
+       
+        // Global variable to store the raw generated markdown text for easy copying
+        window.lastGeneratedMarkdown = '';
+
+
+        /** * Displays the main application UI and hides the login screen.
+         */
+        function showApp() {
+            document.getElementById('login-screen').classList.add('hidden');
+            document.getElementById('main-app-ui').classList.remove('hidden');
+        }
+
+
+        /**
+         * Displays the login screen and hides the main application UI.
+         */
+        function showLogin(errorMessage = null) {
+            document.getElementById('main-app-ui').classList.add('hidden');
+            document.getElementById('login-screen').classList.remove('hidden');
+            const errorElement = document.getElementById('login-error-message');
+            if (errorMessage) {
+                errorElement.textContent = errorMessage;
+                errorElement.classList.remove('hidden');
+            } else {
+                errorElement.classList.add('hidden');
+            }
+            document.getElementById('api-key-input').focus();
+        }
+
+
+        /**
+         * Logs the user out by clearing the API key and returning to the login screen.
+         */
+        function logout() {
+            // Delete the API key from local storage
+            localStorage.removeItem('geminiApiKey');
+            window.GEMINI_API_KEY = ""; // Clear the in-memory key
+            // Show the login screen, which implicitly hides the main app
+            showLogin("You have been logged out. Please enter your API Key to continue.");
+            // Hide the content section after logout
+            document.getElementById('output-section').classList.add('hidden');
+        }
+
+
+
+
+        /**
+         * Checks local storage for a saved API key and initializes the app accordingly.
+         * This function enables persistent login until the user explicitly logs out.
+         */
+        function checkAuthAndInitApp() {
+            const storedKey = localStorage.getItem('geminiApiKey');
+           
+            // If the key is found in local storage, use it and show the app directly.
+            if (storedKey) {
+                window.GEMINI_API_KEY = storedKey;
+                showApp();
+            } else {
+                // Otherwise, show the login screen.
+                showLogin();
+            }
+        }
+
+
+        /**
+         * Handles the login button click, saves the key for persistence, and transitions to the app.
+         */
+        function loginWithApiKey() {
+            const apiKeyInput = document.getElementById('api-key-input');
+            const apiKey = apiKeyInput.value.trim();
+           
+            if (apiKey.length < 10) { // Basic validation
+                showLogin("API Key သည် အနည်းဆုံး စာလုံး ၁၀ လုံးရှိရပါမည်။");
+                return;
+            }
+
+
+            // Save the key for persistence across sessions (the user's request)
+            localStorage.setItem('geminiApiKey', apiKey);
+            window.GEMINI_API_KEY = apiKey;
+           
+            // Transition to the main application
+            showApp();
+        }
+
+
+        /** Helper function to create option elements for dropdowns. */
+        function createOption(value, text) {
+            const option = document.createElement('option');
+            option.value = value;
+            option.textContent = text;
+            return option;
+        }
+       
+        /** Populates all the content dropdowns based on vOffice.com.ph services. */
+        function setupDropdowns() {
+            const productSelect = document.getElementById('product-service');
+            // Clear existing options
+            productSelect.innerHTML = '<option value="" disabled selected>(e.g., Virtual Office)</option>';
+            // Updated options based on vOffice services
+            productSelect.append(createOption("Virtual Office", "Virtual Office"));
+            productSelect.append(createOption("Serviced Office/ Private Office", "Serviced Office/ Private Office"));
+            productSelect.append(createOption("Meeting & Co-working Spaces", "Meeting & Co-working Spaces"));
+            productSelect.append(createOption("Company Incorporation & Registration", "Company Incorporation & Registration"));
+            productSelect.append(createOption("Foreign Corporation Setup", "Foreign Corporation Setup"));
+            productSelect.append(createOption("Legal & Corporate Compliance", "Legal & Corporate Compliance"));
+            productSelect.append(createOption("Accounting & Tax Services", "Accounting & Tax Services"));
+
+
+
+
+            const goalSelect = document.getElementById('business-goal');
+            // Comprehensive list
+            goalSelect.innerHTML = '<option value="" disabled selected>(e.g., Lead Generation)</option>';
+            goalSelect.append(createOption("Sales", "Sales Promotion"));
+            goalSelect.append(createOption("Engagement", "Increase Engagement"));
+            goalSelect.append(createOption("Promotion", "Promotion"));
+            goalSelect.append(createOption("Brand Awareness", "Increase Brand Awareness"));
+            goalSelect.append(createOption("Lead Generation", "Acquire New Leads"));
+            goalSelect.append(createOption("Product Launch", "Product Launch"));
+            goalSelect.append(createOption("Website Traffic", "Increase Website Traffic"));
+            goalSelect.append(createOption("Investor Attraction", "Attract Investors"));
+           
+            const audienceSelect = document.getElementById('target-audience');
+            // Comprehensive list
+            audienceSelect.innerHTML = '<option value="" disabled selected>(e.g., Entrepreneurs & Business Owners)</option>';
+            audienceSelect.append(createOption("Business Owners & Entrepreneurs", "Entrepreneurs & Business Owners"));
+            audienceSelect.append(createOption("Local Businesses", "Local Businesses"));
+            audienceSelect.append(createOption("International Startups", "International Startups"));
+            audienceSelect.append(createOption("Foreigners & International Companies", "Foreigners & International Companies"));
+            audienceSelect.append(createOption("Digital Nomads / Remote Workers / Freelancers", "Digital Nomads / Remote Workers / Freelancers"));
+           
+            const languageSelect = document.getElementById('select-language');
+            languageSelect.append(createOption("English", "English"));
+            languageSelect.append(createOption("Filipino", "Filipino"));
+            languageSelect.append(createOption("Cebuano", "Cebuano"));
+        }
+       
+        /** * Helper function to get dates within a specified range (inclusive).
+         */
+        function getDateRangeDates(startDateString, endDateString) {
+            const dates = [];
+            // Ensure dates are parsed at midnight UTC to avoid timezone issues with date objects
+            const startDate = new Date(startDateString + 'T00:00:00Z');
+            const endDate = new Date(endDateString + 'T00:00:00Z');
+           
+            if (startDate.getTime() > endDate.getTime()) {
+                // Handle invalid range gracefully
+                return [];
+            }
+
+
+            // English Day/Month names are used for the formatting
+            const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+            const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+
+            let currentDate = new Date(startDate.getTime());
+           
+            // Loop while the current date is less than or equal to the end date
+            while (currentDate.getTime() <= endDate.getTime()) {
+                const dayName = dayNames[currentDate.getUTCDay()];
+                const year = currentDate.getUTCFullYear();
+                const month = monthNames[currentDate.getUTCMonth()];
+                const dayOfMonth = String(currentDate.getUTCDate()).padStart(2, '0');
+               
+                dates.push({
+                    dayName: dayName,
+                    dateString: `${year}-${month}-${dayOfMonth}`
+                });
+               
+                // Move to the next day
+                currentDate.setUTCDate(currentDate.getUTCDate() + 1);
+            }
+            return dates;
+        }
+
+
+        /**
+         * Function to copy the last generated markdown table content to the clipboard.
+         */
+        function copyPlan() {
+            // Use the stored raw markdown text for copying
+            const textToCopy = window.lastGeneratedMarkdown || 'No plan generated yet.';
+           
+            // Create a temporary textarea element
+            const tempTextarea = document.createElement('textarea');
+            tempTextarea.value = textToCopy;
+           
+            // Append it to the document
+            document.body.appendChild(tempTextarea);
+           
+            // Select the content
+            tempTextarea.select();
+           
+            try {
+                // Copy the text (using execCommand for better iFrame compatibility)
+                const successful = document.execCommand('copy');
+                if (successful) {
+                    // Show success message
+                    const copyButton = document.getElementById('copy-button');
+                    const originalText = copyButton.textContent;
+                    copyButton.textContent = 'Copied!';
+                    setTimeout(() => { copyButton.textContent = originalText; }, 2000);
+                } else {
+                    console.error('Copy command failed.');
+                }
+            } catch (err) {
+                console.error('Oops, unable to copy', err);
+            }
+           
+            // Remove the temporary element
+            document.body.removeChild(tempTextarea);
+        }
+
+
+        /**
+         * Main function to call the Gemini API for content generation.
+         */
+        async function generatePlan() {
+            if (!window.GEMINI_API_KEY) {
+                showLogin("API Key ပျောက်ဆုံးနေပါသဖြင့် ကျေးဇူးပြု၍ ပြန်ထည့်ပေးပါ။");
+                return;
+            }
+
+
+            const product = document.getElementById('product-service').value;
+            const goal = document.getElementById('business-goal').value;
+            const audience = document.getElementById('target-audience').value;
+            const language = document.getElementById('select-language').value;
+            const dateFrom = document.getElementById('date-from').value;
+            const dateTo = document.getElementById('date-to').value;
+           
+            const errorMessage = document.getElementById('error-message');
+            const outputSection = document.getElementById('output-section');
+            const loadingIndicator = document.getElementById('loading-indicator');
+            const planOutput = document.getElementById('plan-output');
+            const sourcesOutput = document.getElementById('sources-output');
+
+
+            // --- 1. Input Validation ---
+            if (!product || !goal || !audience || !language || !dateFrom || !dateTo) {
+                errorMessage.textContent = 'Please fill in all required fields.';
+                errorMessage.classList.remove('hidden');
+                outputSection.classList.add('hidden');
+                return;
+            }
+            errorMessage.classList.add('hidden');
+
+
+            // --- 2. UI State Change (Loading) ---
+            outputSection.classList.add('hidden');
+            loadingIndicator.classList.remove('hidden');
+            planOutput.innerHTML = '';
+            sourcesOutput.innerHTML = '';
+            window.lastGeneratedMarkdown = ''; // Clear previous content
+
+
+            // --- 2.1 Prepare date range list for strict formatting instruction ---
+            const daysInPlan = getDateRangeDates(dateFrom, dateTo);
+           
+            if (daysInPlan.length === 0) {
+                loadingIndicator.classList.add('hidden');
+                errorMessage.textContent = 'Invalid date range: "From Date" must be before or same as "To Date".';
+                errorMessage.classList.remove('hidden');
+                return;
+            }
+
+
+            const dateListForPrompt = daysInPlan.map(d => `${d.dayName}\\n${d.dateString}`).join(' | ');
+            const dateColumnExample = daysInPlan[0].dayName + "\\n" + daysInPlan[0].dateString;
+            const dayCount = daysInPlan.length;
+
+
+
+
+            const userQuery = `Product/Service: ${product}; Business Goal: ${goal}; Target Audience: ${audience}; Language: ${language}.
+                Generate a ${dayCount}-day social media content calendar for the following specific dates (one post per day, ${dayCount} posts total): ${dateListForPrompt}.
+                The output must be strictly a detailed Markdown table with columns: Day, Topic, Content Type (e.g., Carousel, Reel, Story), and Primary Call to Action (CTA).`;
+
+
+            const systemPrompt = `You are an expert digital marketing content strategist from 'VOFFICE'. Your task is to generate a comprehensive, creative, and tactical ${dayCount}-day social media content calendar based on the user's specific inputs.
+                Crucially, the 'Day' column MUST contain the exact date format: DayName on the first line, followed by a newline (\\n) and the date (YYYY-Mon-DD) on the second line. The content must be creative and tailored to the audience.
+                Example of Day column content: "${dateColumnExample}".
+                The output must be formatted strictly as a single, detailed Markdown table. Do not include any introductory or concluding text outside of the table.`;
+           
+            // Use the globally stored API key for the URL
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${window.GEMINI_API_KEY}`;
+
+
+            const payload = {
+                contents: [{ parts: [{ text: userQuery }] }],
+                // Use Google Search for current trends and up-to-date marketing ideas
+                tools: [{ "google_search": {} }],
+                systemInstruction: { parts: [{ text: systemPrompt }] },
+            };
+           
+            const MAX_RETRIES = 5;
+            let attempt = 0;
+            let success = false;
+            let generatedText = "Plan generation failed after multiple attempts.";
+            let sources = [];
+
+
+            while (attempt < MAX_RETRIES && !success) {
+                attempt++;
+                try {
+                    const response = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                   
+                    if (response.ok) {
+                        const result = await response.json();
+                        const candidate = result.candidates?.[0];
+                       
+                        if (candidate && candidate.content?.parts?.[0]?.text) {
+                            generatedText = candidate.content.parts[0].text;
+                           
+                            // Extract grounding sources
+                            const groundingMetadata = candidate.groundingMetadata;
+                            if (groundingMetadata && groundingMetadata.groundingAttributions) {
+                                sources = groundingMetadata.groundingAttributions
+                                    .map(attribution => ({
+                                        uri: attribution.web?.uri,
+                                        title: attribution.web?.title,
+                                    }))
+                                    .filter(source => source.uri && source.title);
+                            }
+                            success = true;
+                        } else {
+                            console.error("API response content structure invalid:", result);
+                            generatedText = "Error: Could not parse AI response.";
+                        }
+                    } else if (response.status === 400 || response.status === 401) {
+                         // Likely an invalid API key error. Stop retrying.
+                        generatedText = "Error: Invalid Gemini API Key. Please log in again.";
+                        success = true; // Mark as success to stop loop but show error message
+                        showLogin(generatedText);
+                    } else {
+                        throw new Error(`HTTP error! status: ${response.status}`);
+                    }
+                } catch (error) {
+                    console.error(`Attempt ${attempt} failed:`, error);
+                    if (attempt < MAX_RETRIES) {
+                        const delay = Math.pow(2, attempt) * 1000;
+                        await new Promise(resolve => setTimeout(resolve, delay));
+                    }
+                }
+            }
+           
+            // --- 3. UI State Change (Results) ---
+            loadingIndicator.classList.add('hidden');
+           
+            if (success && !generatedText.includes("Invalid Gemini API Key")) {
+                outputSection.classList.remove('hidden');
+                window.lastGeneratedMarkdown = generatedText; // Store raw text for copying
+                // Convert Markdown table to HTML for better display, handling the special date format
+                planOutput.innerHTML = markdownToHtmlTable(generatedText);
+               
+                if (sources.length > 0) {
+                    sourcesOutput.innerHTML = '<strong>Sources:</strong> ' + sources.map((s, i) =>
+                        `<a href="${s.uri}" target="_blank" class="text-blue-600 hover:underline">${s.title} (${i + 1})</a>`
+                    ).join(' | ');
+                } else {
+                    sourcesOutput.innerHTML = '';
+                }
+            } else if (!generatedText.includes("Invalid Gemini API Key")) {
+                outputSection.classList.remove('hidden');
+                planOutput.innerHTML = `<p class="text-red-500 font-semibold">${generatedText}</p>`;
+                sourcesOutput.innerHTML = '';
+                window.lastGeneratedMarkdown = generatedText;
+            }
+        }
+       
+        /**
+         * Converts simple Markdown table to basic, styled HTML table structure.
+         * Includes logic for the two-line date format in the first column.
+         */
+        function markdownToHtmlTable(markdown) {
+            // Basic cleanup and splitting lines
+            const lines = markdown.split('\n').map(line => line.trim()).filter(line => line.length > 0);
+            if (lines.length < 2) return `<pre>${markdown}</pre>`; // Not a table
+
+
+            let html = '<table class="min-w-full divide-y divide-gray-300 rounded-lg overflow-hidden border border-gray-200">';
+           
+            // 1. Header (First line)
+            const headers = lines[0].split('|').map(h => h.trim()).filter(h => h.length > 0);
+            if (headers.length > 0) {
+                html += '<thead class="bg-red-500 text-white">';
+                html += '<tr>' + headers.map(h => `<th class="px-4 py-3 text-left text-sm font-bold uppercase tracking-wider">${h}</th>`).join('') + '</tr>';
+                html += '</thead>';
+            }
+
+
+            // Skip the header and separator line
+            let dataLines = lines.slice(lines.length > 1 && lines[1].includes('---') ? 2 : 1);
+           
+            // 2. Body (Remaining rows)
+            html += '<tbody class="divide-y divide-gray-200">';
+            dataLines.forEach((line, index) => {
+                const cells = line.split('|').map(c => c.trim()).filter(c => c.length > 0);
+                if (cells.length === headers.length) {
+                    const rowClass = index % 2 === 0 ? 'bg-white hover:bg-red-50' : 'bg-gray-50 hover:bg-red-50';
+                    html += `<tr class="${rowClass}">`;
+                   
+                    cells.forEach((c, cellIndex) => {
+                        // Strip markdown bold/italic markers (*, **, ***, _, __, ___)
+                        let cleanedCell = c.replace(/[\*_]{1,3}/g, '');
+                       
+                        if (cellIndex === 0) {
+                            // Special formatting for the 'Day' column (first cell)
+                            // Replace newline characters (which may be \n or \\n depending on AI output) with <br>
+                            // This ensures: DayName <br> YYYY-Mon-DD
+                            cleanedCell = cleanedCell.replace(/\\n|\n/g, '<br>');
+                            // Center and bold the day/date cell content
+                            html += `<td class="px-4 py-3 whitespace-normal text-sm align-top font-semibold text-center">${cleanedCell}</td>`;
+                        } else {
+                            html += `<td class="px-4 py-3 whitespace-normal text-sm align-top">${cleanedCell}</td>`;
+                        }
+                    });
+                   
+                    html += '</tr>';
+                }
+            });
+            html += '</tbody>';
+            html += '</table>';
+            return html;
+        }
+
+
+        // --- Initialization ---
+        document.addEventListener('DOMContentLoaded', () => {
+            setupDropdowns(); // Populate the initial dropdowns
+           
+            const dateFrom = document.getElementById('date-from');
+            const dateTo = document.getElementById('date-to');
+           
+            // Set initial dates (defaulting to a 7-day range, but now user changeable)
+            dateFrom.value = '2025-12-11';
+            dateTo.value = '2025-12-17';
+           
+            // Start the authentication check
+            checkAuthAndInitApp();
+        });
+       
+    </script>
+</body>
+</html>
